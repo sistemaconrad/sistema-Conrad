@@ -30,6 +30,9 @@ import { ResumenDiaPage } from './pages/ResumenDiaPage';
 // Módulo de Visitadoras Médicas
 import { VisitadorasHomePage } from './pages/visitadoras/VisitadorasHomePage';
 
+// Rol Enfermera: entrega de resultados
+import { ResultadosPage } from './pages/ResultadosPage';
+
 function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [currentModule, setCurrentModule] = useState('dashboard');
@@ -68,6 +71,19 @@ function App() {
 
   if (!isAuthenticated) {
     return <LoginPage onLogin={handleLogin} />;
+  }
+
+  // Rol enfermera: solo ve la pantalla de entrega de resultados
+  if (localStorage.getItem('rolUsuarioConrad') === 'enfermera') {
+    return (
+      <ResultadosPage
+        onLogout={() => {
+          localStorage.removeItem('isAuthenticated');
+          localStorage.removeItem('rolUsuarioConrad');
+          handleLogout();
+        }}
+      />
+    );
   }
 
   if (currentModule === 'dashboard') {
