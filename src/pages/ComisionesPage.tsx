@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Download, Calendar, DollarSign, Users, CheckCircle } from 'lucide-react';
+import { ArrowLeft, Download, Calendar, DollarSign, Users, CheckCircle, Bug } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { format, startOfMonth, endOfMonth } from 'date-fns';
+import { exportarDebugComisiones } from '../utils/debug-comisiones-excel';
 
 interface ComisionesPageProps {
   onBack: () => void;
@@ -23,6 +24,7 @@ export const ComisionesPage: React.FC<ComisionesPageProps> = ({ onBack }) => {
   const [medicos, setMedicos] = useState<MedicoComision[]>([]);
   const [loading, setLoading] = useState(false);
   const [medicoExpandido, setMedicoExpandido] = useState<string | null>(null);
+  const [generandoDebug, setGenerandoDebug] = useState(false);
 
   useEffect(() => {
     calcularComisiones();
@@ -147,6 +149,18 @@ export const ComisionesPage: React.FC<ComisionesPageProps> = ({ onBack }) => {
       alert('Error al calcular comisiones');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const descargarDebug = async () => {
+    setGenerandoDebug(true);
+    try {
+      await exportarDebugComisiones(fechaInicio, fechaFin);
+    } catch (error) {
+      console.error('Error al generar debug de comisiones:', error);
+      alert('No se pudo generar el Excel de debug. Revisa la consola para más detalle.');
+    } finally {
+      setGenerandoDebug(false);
     }
   };
 
@@ -386,6 +400,11 @@ export const ComisionesPage: React.FC<ComisionesPageProps> = ({ onBack }) => {
               <button onClick={calcularComisiones} disabled={loading}
                 className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 disabled:bg-gray-300 text-white rounded-xl text-sm font-bold shadow-sm shadow-purple-200 transition-all">
                 {loading ? 'Calculando...' : 'Actualizar'}
+              </button>
+              <button onClick={descargarDebug} disabled={generandoDebug}
+                title="Descarga todas las consultas del período indicando si comisionan o no, y por qué"
+                className="flex items-center gap-2 px-5 py-2.5 bg-slate-700 hover:bg-slate-800 disabled:bg-gray-300 text-white rounded-xl text-sm font-bold shadow-sm transition-colors">
+                <Bug size={15} /> {generandoDebug ? 'Generando...' : 'Debug del mes'}
               </button>
               <button onClick={exportarExcel}
                 className="flex items-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-bold shadow-sm shadow-emerald-200 transition-all">

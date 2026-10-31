@@ -41,13 +41,13 @@ export const VisitadorasHomePage: React.FC<VisitadorasHomePageProps> = ({ onBack
     { key: 'prospectos',   label: 'Prospectos',         icon: <UserPlus size={15} /> },
     { key: 'planificador', label: 'Planificador',       icon: <CalendarDays size={15} /> },
     { key: 'medicos',      label: 'Médicos',            icon: <Stethoscope size={15} /> },
-    { key: 'comisiones',   label: 'Comisiones',         icon: <DollarSign size={15} />, soloAdmin: true },
-    { key: 'pagos',        label: 'Pagos',              icon: <CreditCard size={15} />, soloAdmin: true },
+    { key: 'comisiones',   label: 'Comisiones',         icon: <DollarSign size={15} /> },
+    { key: 'pagos',        label: 'Pagos',              icon: <CreditCard size={15} /> },
     { key: 'reportes',     label: 'Reportes',           icon: <FileSpreadsheet size={15} /> },
-    { key: 'portal',      label: 'Portal Web',         icon: <Globe size={15} />, soloAdmin: true },
+    { key: 'portal',      label: 'Portal Web',         icon: <Globe size={15} /> },
   ];
 
-  const tabsVisibles = tabs.filter(t => !t.soloAdmin || !esVisitadora);
+  const tabsVisibles = tabs;
 
   const renderContent = () => {
     switch (activeTab) {
