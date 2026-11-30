@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   LogOut, CheckCircle2, Clock, Search, RefreshCw, ChevronLeft, ChevronRight,
-  Undo2, FlaskConical, HeartPulse, ClipboardCheck, AlertCircle
+  Undo2, FlaskConical, HeartPulse, ClipboardCheck, AlertCircle, User, CalendarDays, PieChart, LayoutDashboard
 } from 'lucide-react';
+import './ResultadosPage.css';
 import { supabase } from '../lib/supabase';
 import { registrarLog } from '../utils/registrarLog';
 import { Toast } from '../components/Toast';
@@ -244,7 +245,10 @@ export const ResultadosPage: React.FC<ResultadosPageProps> = ({ onLogout }) => {
       descripcion: `Entrega de resultado (${CATEGORIAS[g.categoria].label}) a ${g.paciente_nombre}`,
       detalles: { paciente: g.paciente_nombre, estudios: g.estudios },
     });
-    setToast({ message: `Entregado a ${g.paciente_nombre}`, type: 'success' });
+    setToast({
+      message: `Entregado a ${g.paciente_nombre}${g.estudios.length === 1 ? ` · ${g.estudios[0]}` : ''}`,
+      type: 'success',
+    });
     await cargar();
     setProcesando(null);
   };
@@ -272,6 +276,18 @@ export const ResultadosPage: React.FC<ResultadosPageProps> = ({ onLogout }) => {
     setProcesando(null);
   };
 
+  // Un estudio suelto de un grupo, para entregarlo o deshacerlo de forma individual
+  const subgrupo = (g: Grupo, i: number): Grupo => ({
+    ...g,
+    key: g.ids[i],
+    ids: [g.ids[i]],
+    estudios: [g.estudios[i]],
+  });
+
+  // Hay una operación en curso sobre este grupo (completo o sobre uno de sus estudios)
+  const ocupado = (g: Grupo) =>
+    procesando !== null && (procesando === g.key || g.ids.includes(procesando));
+
   const filtrar = useCallback((lista: Grupo[]) => {
     const q = busqueda.trim().toLowerCase();
     return lista.filter(g =>
@@ -280,7 +296,8 @@ export const ResultadosPage: React.FC<ResultadosPageProps> = ({ onLogout }) => {
     );
   }, [busqueda, filtro]);
 
-  const pendientesVista = useMemo(() => filtrar(pendientes), [filtrar, pendientes]);
+  const [orden, setOrden] = useState<'antiguos' | 'recientes'>('antiguos');
+  const pendientesVista = useMemo(() => filtrar(pendientes).sort((a, b) => orden === 'antiguos' ? a.fecha.localeCompare(b.fecha) : b.fecha.localeCompare(a.fecha)), [filtrar, pendientes, orden]);
   const entregadosVista = useMemo(() => filtrar(entregados), [filtrar, entregados]);
 
   // Entregados agrupados por día de entrega (el más reciente primero)
@@ -318,8 +335,20 @@ export const ResultadosPage: React.FC<ResultadosPageProps> = ({ onLogout }) => {
 
   const conteo = (c: Categoria) => pendientes.filter(g => g.categoria === c).length;
 
+  const total = pendientes.length;
+  const segmentos = ([['EKG', '#10a987'], ['PAP', '#a855f7'], ['LAB', '#38a0ef']] as [Categoria, string][]).map(([categoria, color]) => ({ categoria, color, cantidad: conteo(categoria) }));
+  let acumulado = 0;
+  const gradiente = segmentos.map(({color, cantidad}) => {
+    const inicio = acumulado;
+    acumulado += total ? cantidad / total * 100 : 0;
+    return `${color} ${inicio}% ${acumulado}%`;
+  }).join(', ');
+  const irA = (destino: 'pendientes' | 'entregados', categoria: FiltroCategoria = 'TODOS') => {
+    setVista(destino); setFiltro(categoria);
+    if (destino === 'pendientes') setMesVista(mesActualGT());
+  };
   return (
-    <div className="min-h-screen" style={{ background: '#f4f6f9' }}>
+    <div className="resultados-shell">
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
       {aDeshacer && (
         <ConfirmDialog
@@ -332,52 +361,32 @@ export const ResultadosPage: React.FC<ResultadosPageProps> = ({ onLogout }) => {
         />
       )}
 
-      {/* ── Encabezado ── */}
-      <header style={{ background: 'linear-gradient(135deg, #0f172a 0%, #134e4a 50%, #0d9488 100%)' }} className="shadow-xl">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="bg-white/15 rounded-2xl p-3 shrink-0">
-                <ClipboardCheck size={26} className="text-white" />
-              </div>
-              <div className="min-w-0">
-                <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight">Entrega de Resultados</h1>
-                <p className="text-teal-100 text-sm truncate">Sesión: {nombreUsuario}</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button onClick={cargar} disabled={loading} title="Actualizar"
-                className="p-2 rounded-xl text-white/80 hover:text-white hover:bg-white/10 border border-white/20 transition-colors disabled:opacity-50">
-                <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
-              </button>
-              <button onClick={onLogout}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold text-white/80 hover:text-white hover:bg-white/10 border border-white/20 transition-colors">
-                <LogOut size={14} /> Salir
-              </button>
-            </div>
-          </div>
-
-          {/* Resumen de pendientes */}
-          <div className="grid grid-cols-4 gap-2 sm:gap-3 mt-5">
-            {[
-              { label: 'Pendientes', value: pendientes.length, color: 'text-amber-300' },
-              { label: 'Laboratorio', value: conteo('LAB'), color: 'text-white' },
-              { label: 'Papanicolaou', value: conteo('PAP'), color: 'text-white' },
-              { label: 'EKG', value: conteo('EKG'), color: 'text-white' },
-            ].map(s => (
-              <div key={s.label} className="bg-white/10 rounded-xl px-2 py-2.5 text-center border border-white/10">
-                <p className={`text-xl sm:text-2xl font-black ${s.color}`}>{s.value}</p>
-                <p className="text-teal-100 text-[11px] sm:text-xs">{s.label}</p>
-              </div>
-            ))}
-          </div>
-        </div>
+      <aside className="resultados-sidebar">
+        <div className="resultados-brand"><FlaskConical size={28} /><div><strong>CONRAD</strong><small>Gestión de resultados</small></div></div>
+        <nav aria-label="Navegación de resultados">
+          <span className="resultados-nav-label">RESULTADOS</span>
+          <button className={vista === 'pendientes' && filtro === 'TODOS' ? 'active' : ''} onClick={() => irA('pendientes')}><LayoutDashboard size={19}/> Pendientes <span>{total}</span></button>
+          {(['LAB','PAP','EKG'] as Categoria[]).map(c => <button key={c} className={vista === 'pendientes' && filtro === c ? 'active' : ''} onClick={() => irA('pendientes', c)}>{CATEGORIAS[c].icon} {CATEGORIAS[c].label}<span>{conteo(c)}</span></button>)}
+          <button className={vista === 'entregados' ? 'active' : ''} onClick={() => irA('entregados')}><CheckCircle2 size={19}/> Entregados</button>
+        </nav>
+        <div className="resultados-session"><User size={20}/><div><small>Sesión activa</small><strong>{nombreUsuario}</strong></div><button onClick={onLogout} aria-label="Cerrar sesión"><LogOut size={18}/></button></div>
+      </aside>
+      <div className="resultados-workspace">
+      <header className="resultados-header">
+        <div className="flex items-center gap-3 min-w-0"><div className="resultados-header-icon"><ClipboardCheck size={29}/></div><div><h1>Entrega de Resultados</h1><p>Gestiona y entrega los resultados de los estudios.</p></div></div>
+        <div className="flex items-center gap-2"><button onClick={cargar} disabled={loading} title="Actualizar" className="resultados-tool"><RefreshCw size={18} className={loading ? 'animate-spin' : ''}/></button><button onClick={onLogout} className="resultados-tool"><LogOut size={17}/> <span>Salir</span></button></div>
       </header>
-
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-5 space-y-6">
-
+      <main className="resultados-main">
+        <div className="resultados-metrics">
+          {[
+            {label:'Pendientes', value:total, tone:'mint', icon:<ClipboardCheck size={25}/>, categoria:'TODOS' as FiltroCategoria},
+            {label:'Laboratorio', value:conteo('LAB'), tone:'blue', icon:<FlaskConical size={25}/>, categoria:'LAB' as FiltroCategoria},
+            {label:'Papanicolaou', value:conteo('PAP'), tone:'purple', icon:<ClipboardCheck size={25}/>, categoria:'PAP' as FiltroCategoria},
+            {label:'EKG', value:conteo('EKG'), tone:'orange', icon:<HeartPulse size={25}/>, categoria:'EKG' as FiltroCategoria},
+          ].map(m => <button key={m.label} onClick={() => irA('pendientes', m.categoria)} className={`resultados-metric ${m.tone}`}><span className="metric-icon">{m.icon}</span><span><strong>{m.value}</strong><small>{m.label}</small></span></button>)}
+        </div>
         {/* ── Búsqueda y filtros ── */}
-        <div className="flex flex-col sm:flex-row gap-3">
+        <div className="resultados-filters">
           <div className="relative flex-1">
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input type="text" value={busqueda} onChange={e => setBusqueda(e.target.value)}
@@ -412,6 +421,8 @@ export const ResultadosPage: React.FC<ResultadosPageProps> = ({ onLogout }) => {
           </div>
         )}
 
+        <div className="resultados-columns">
+        <div className="min-w-0">
         {vista === 'pendientes' ? (
           /* ── PENDIENTES ── */
           <section>
@@ -419,6 +430,7 @@ export const ResultadosPage: React.FC<ResultadosPageProps> = ({ onLogout }) => {
               <Clock size={17} className="text-amber-500" />
               <h2 className="text-base font-black text-slate-800">Pendientes de entrega</h2>
               <span className="badge badge-amber">{pendientesVista.length}</span>
+              <select aria-label="Orden de resultados" value={orden} onChange={e => setOrden(e.target.value as 'antiguos' | 'recientes')} className="resultados-sort"><option value="antiguos">Más antiguos</option><option value="recientes">Más recientes</option></select>
             </div>
 
             {loading && pendientes.length === 0 ? (
@@ -435,26 +447,49 @@ export const ResultadosPage: React.FC<ResultadosPageProps> = ({ onLogout }) => {
                 {pendientesVista.map(g => {
                   const dias = diasDesde(g.fecha);
                   const atrasado = dias >= 3;
+                  const multiple = g.ids.length > 1;
+                  const ocupadoG = ocupado(g);
                   return (
                     <div key={g.key}
-                      className={`card p-4 flex items-center gap-3 border-l-4 ${atrasado ? 'border-l-red-400' : 'border-l-amber-400'}`}>
-                      <div className="flex-1 min-w-0">
-                        <p className="font-bold text-slate-900 text-sm sm:text-base truncate">{g.paciente_nombre}</p>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-bold border ${CATEGORIAS[g.categoria].badge}`}>
-                            {CATEGORIAS[g.categoria].icon} {CATEGORIAS[g.categoria].label}
-                          </span>
-                          <span className="text-xs text-slate-600">{g.estudios.join(' · ')}</span>
+                      className={`card resultados-patient p-4 border-l-4 ${atrasado ? 'border-l-red-400' : 'border-l-amber-400'}`}>
+                      <div className="flex items-center gap-3">
+                        <span className="resultados-avatar"><User size={23}/></span>
+                        <div className="flex-1 min-w-0">
+                          <p className="font-bold text-slate-900 text-sm sm:text-base break-words">{g.paciente_nombre}</p>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-bold border ${CATEGORIAS[g.categoria].badge}`}>
+                              {CATEGORIAS[g.categoria].icon} {CATEGORIAS[g.categoria].label}
+                            </span>
+                            <span className="text-xs text-slate-600">
+                              {multiple ? `${g.ids.length} estudios` : g.estudios[0]}
+                            </span>
+                          </div>
+                          <p className={`text-xs mt-1.5 font-semibold ${atrasado ? 'text-red-600' : 'text-slate-400'}`}>
+                            <CalendarDays size={13} className="inline mr-1"/> {textoAntiguedad(dias)} · {fechaCorta(g.fecha)}
+                          </p>
                         </div>
-                        <p className={`text-xs mt-1.5 font-semibold ${atrasado ? 'text-red-600' : 'text-slate-400'}`}>
-                          {textoAntiguedad(dias)} · {fechaCorta(g.fecha)}
-                        </p>
+                        <button onClick={() => marcarEntregado(g)} disabled={ocupadoG}
+                          className="btn-primary shrink-0 px-3 sm:px-4 py-2.5 text-xs sm:text-sm">
+                          <CheckCircle2 size={15} />
+                          {procesando === g.key ? 'Guardando...' : multiple ? `Entregar todos (${g.ids.length})` : 'Marcar entregado'}
+                        </button>
                       </div>
-                      <button onClick={() => marcarEntregado(g)} disabled={procesando === g.key}
-                        className="btn-primary shrink-0 px-3 sm:px-4 py-2.5 text-xs sm:text-sm">
-                        <CheckCircle2 size={15} />
-                        {procesando === g.key ? 'Guardando...' : 'Entregado'}
-                      </button>
+
+                      {/* Desglose: cada estudio se puede entregar por separado */}
+                      {multiple && (
+                        <ul className="mt-3 rounded-xl border border-slate-100 bg-slate-50/60 divide-y divide-slate-100">
+                          {g.ids.map((id, i) => (
+                            <li key={id} className="flex items-center justify-between gap-3 px-3 py-2">
+                              <span className="text-sm text-slate-700 min-w-0">{g.estudios[i]}</span>
+                              <button onClick={() => marcarEntregado(subgrupo(g, i))} disabled={ocupadoG}
+                                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-teal-200 text-teal-700 bg-white hover:bg-teal-50 transition-colors disabled:opacity-40">
+                                <CheckCircle2 size={13} />
+                                {procesando === id ? 'Guardando...' : 'Marcar entregado'}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
                   );
                 })}
@@ -512,31 +547,56 @@ export const ResultadosPage: React.FC<ResultadosPageProps> = ({ onLogout }) => {
                       </button>
                       {abierto && (
                         <div className="border-t border-slate-100 divide-y divide-slate-100">
-                          {grupos.map(g => (
-                            <div key={g.key} className="px-4 py-3 flex items-center gap-3">
-                              <div className="flex-1 min-w-0">
-                                <p className="font-semibold text-slate-800 text-sm truncate">{g.paciente_nombre}</p>
-                                <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-bold border ${CATEGORIAS[g.categoria].badge}`}>
-                                    {CATEGORIAS[g.categoria].icon} {CATEGORIAS[g.categoria].label}
-                                  </span>
-                                  <span className="text-xs text-slate-500">{g.estudios.join(' · ')}</span>
+                          {grupos.map(g => {
+                            const multiple = g.ids.length > 1;
+                            const ocupadoG = ocupado(g);
+                            return (
+                              <div key={g.key} className="px-4 py-3">
+                                <div className="flex items-center gap-3">
+                                  <div className="flex-1 min-w-0">
+                                    <p className="font-semibold text-slate-800 text-sm truncate">{g.paciente_nombre}</p>
+                                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-bold border ${CATEGORIAS[g.categoria].badge}`}>
+                                        {CATEGORIAS[g.categoria].icon} {CATEGORIAS[g.categoria].label}
+                                      </span>
+                                      <span className="text-xs text-slate-500">
+                                        {multiple ? `${g.ids.length} estudios` : g.estudios[0]}
+                                      </span>
+                                    </div>
+                                    {g.fecha_entrega && (
+                                      <p className="text-xs text-green-700 mt-1 font-medium">
+                                        {new Date(g.fecha_entrega).toLocaleTimeString('es-GT', {
+                                          timeZone: 'America/Guatemala', hour: '2-digit', minute: '2-digit', hour12: false,
+                                        })}
+                                        {g.nombre_entregado_por ? ` · ${g.nombre_entregado_por}` : ''}
+                                      </p>
+                                    )}
+                                  </div>
+                                  <button onClick={() => setADeshacer(g)} disabled={ocupadoG}
+                                    title={multiple ? 'Deshacer todos' : 'Deshacer entrega'}
+                                    className="shrink-0 p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-white border border-transparent hover:border-slate-200 transition-colors disabled:opacity-40">
+                                    <Undo2 size={15} />
+                                  </button>
                                 </div>
-                                {g.fecha_entrega && (
-                                  <p className="text-xs text-green-700 mt-1 font-medium">
-                                    {new Date(g.fecha_entrega).toLocaleTimeString('es-GT', {
-                                      timeZone: 'America/Guatemala', hour: '2-digit', minute: '2-digit', hour12: false,
-                                    })}
-                                    {g.nombre_entregado_por ? ` · ${g.nombre_entregado_por}` : ''}
-                                  </p>
+
+                                {/* Desglose: cada estudio se puede deshacer por separado */}
+                                {multiple && (
+                                  <ul className="mt-2 rounded-xl border border-slate-100 bg-slate-50/60 divide-y divide-slate-100">
+                                    {g.ids.map((id, i) => (
+                                      <li key={id} className="flex items-center justify-between gap-3 px-3 py-1.5">
+                                        <span className="text-xs text-slate-600 min-w-0">{g.estudios[i]}</span>
+                                        <button onClick={() => setADeshacer(subgrupo(g, i))} disabled={ocupadoG}
+                                          title="Deshacer solo este estudio"
+                                          className="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-white border border-transparent hover:border-slate-200 transition-colors disabled:opacity-40">
+                                          <Undo2 size={13} />
+                                        </button>
+                                      </li>
+                                    ))}
+                                  </ul>
                                 )}
                               </div>
-                              <button onClick={() => setADeshacer(g)} disabled={procesando === g.key} title="Deshacer entrega"
-                                className="shrink-0 p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-white border border-transparent hover:border-slate-200 transition-colors disabled:opacity-40">
-                                <Undo2 size={15} />
-                              </button>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -546,7 +606,17 @@ export const ResultadosPage: React.FC<ResultadosPageProps> = ({ onLogout }) => {
             )}
           </section>
         )}
+        </div>
+        <aside className="resultados-insights">
+          <section className="resultados-panel"><h2><PieChart size={20}/> Resultados por tipo</h2><p>Distribución de pendientes</p>
+            <div className="resultados-donut" role="img" aria-label={segmentos.map(s => `${CATEGORIAS[s.categoria].label}: ${s.cantidad}`).join(', ')} style={{background: total ? `conic-gradient(${gradiente})` : '#e2e8f0'}}><div><strong>{total}</strong><small>Pendientes</small></div></div>
+            {segmentos.map(s => <div className="resultados-legend" key={s.categoria}><i style={{background:s.color}}/><span>{CATEGORIAS[s.categoria].label}</span><strong>{s.cantidad} ({total ? Math.round(s.cantidad / total * 100) : 0}%)</strong></div>)}
+          </section>
+          <section className="resultados-panel"><h2><ClipboardCheck size={20}/> Estado general</h2><p>{nombreMes(mesVista)}</p><button className="resultados-status delivered" onClick={() => irA('entregados')}><CheckCircle2 size={19}/> Entregados <strong>{entregados.length}</strong></button><button className="resultados-status waiting" onClick={() => irA('pendientes')}><Clock size={19}/> Pendientes totales <strong>{total}</strong></button><div className="resultados-overdue"><AlertCircle size={17}/><span>{pendientes.filter(g => diasDesde(g.fecha) >= 3).length} pendientes con 3 días o más</span></div></section>
+        </aside>
+        </div>
       </main>
+      </div>
     </div>
   );
 };
