@@ -42,6 +42,8 @@ interface Grupo {
   ids: string[];
   fecha_entrega: string | null;
   nombre_entregado_por: string | null;
+  // Solo en pendientes: estudios de esta misma visita/categoría que ya se entregaron
+  hechos: { id: string; estudio: string; fecha_entrega: string | null }[];
 }
 
 const CATEGORIAS: Record<Categoria, { label: string; badge: string; icon: React.ReactNode }> = {
@@ -150,6 +152,7 @@ const agrupar = (filas: FilaResultado[]): Grupo[] => {
         ids: [f.detalle_consulta_id],
         fecha_entrega: f.fecha_entrega,
         nombre_entregado_por: f.nombre_entregado_por,
+        hechos: [],
       });
     }
   }
@@ -206,7 +209,33 @@ export const ResultadosPage: React.FC<ResultadosPageProps> = ({ onLogout }) => {
           .range(desde, hasta)
       );
 
-      setPendientes(agrupar(filasPend));
+      const gruposPend = agrupar(filasPend);
+
+      // Estudios YA entregados de esos mismos pacientes (misma visita y categoría),
+      // para mostrar el avance: "2 de 4 entregados".
+      const idsConsulta = [...new Set(gruposPend.map(g => g.consulta_id))];
+      const hechosPorGrupo = new Map<string, Grupo['hechos']>();
+      for (let i = 0; i < idsConsulta.length; i += 100) {
+        const lote = idsConsulta.slice(i, i + 100);
+        const filasHechas = await traerTodo((desde, hasta) =>
+          supabase
+            .from('v_entregas_resultados')
+            .select('*')
+            .eq('entregado', true)
+            .in('consulta_id', lote)
+            .order('detalle_consulta_id', { ascending: true })
+            .range(desde, hasta)
+        );
+        for (const f of filasHechas) {
+          const k = `${f.consulta_id}|${f.categoria}`;
+          const lista = hechosPorGrupo.get(k) || [];
+          lista.push({ id: f.detalle_consulta_id, estudio: f.estudio_nombre, fecha_entrega: f.fecha_entrega });
+          hechosPorGrupo.set(k, lista);
+        }
+      }
+      for (const g of gruposPend) g.hechos = hechosPorGrupo.get(`${g.consulta_id}|${g.categoria}`) || [];
+
+      setPendientes(gruposPend);
       setEntregados(agrupar(filasEnt));
     } catch (e) {
       console.error('Error al cargar resultados:', e);
@@ -448,6 +477,8 @@ export const ResultadosPage: React.FC<ResultadosPageProps> = ({ onLogout }) => {
                   const dias = diasDesde(g.fecha);
                   const atrasado = dias >= 3;
                   const multiple = g.ids.length > 1;
+                  const totalEstudios = g.ids.length + g.hechos.length;
+                  const hayDesglose = totalEstudios > 1;
                   const ocupadoG = ocupado(g);
                   return (
                     <div key={g.key}
@@ -461,23 +492,39 @@ export const ResultadosPage: React.FC<ResultadosPageProps> = ({ onLogout }) => {
                               {CATEGORIAS[g.categoria].icon} {CATEGORIAS[g.categoria].label}
                             </span>
                             <span className="text-xs text-slate-600">
-                              {multiple ? `${g.ids.length} estudios` : g.estudios[0]}
+                              {hayDesglose
+                                ? `${g.hechos.length} de ${totalEstudios} entregados`
+                                : g.estudios[0]}
                             </span>
                           </div>
                           <p className={`text-xs mt-1.5 font-semibold ${atrasado ? 'text-red-600' : 'text-slate-400'}`}>
                             <CalendarDays size={13} className="inline mr-1"/> {textoAntiguedad(dias)} · {fechaCorta(g.fecha)}
                           </p>
                         </div>
-                        <button onClick={() => marcarEntregado(g)} disabled={ocupadoG}
-                          className="btn-primary shrink-0 px-3 sm:px-4 py-2.5 text-xs sm:text-sm">
-                          <CheckCircle2 size={15} />
-                          {procesando === g.key ? 'Guardando...' : multiple ? `Entregar todos (${g.ids.length})` : 'Marcar entregado'}
-                        </button>
+                        {(!hayDesglose || multiple) && (
+                          <button onClick={() => marcarEntregado(g)} disabled={ocupadoG}
+                            className="btn-primary shrink-0 px-3 sm:px-4 py-2.5 text-xs sm:text-sm">
+                            <CheckCircle2 size={15} />
+                            {procesando === g.key
+                              ? 'Guardando...'
+                              : multiple
+                                ? (g.hechos.length > 0 ? `Entregar los que faltan (${g.ids.length})` : `Entregar todos (${g.ids.length})`)
+                                : 'Marcar entregado'}
+                          </button>
+                        )}
                       </div>
 
                       {/* Desglose: cada estudio se puede entregar por separado */}
-                      {multiple && (
+                      {hayDesglose && (
                         <ul className="mt-3 rounded-xl border border-slate-100 bg-slate-50/60 divide-y divide-slate-100">
+                          {g.hechos.map(h => (
+                            <li key={h.id} className="flex items-center justify-between gap-3 px-3 py-2">
+                              <span className="text-sm text-slate-400 line-through min-w-0">{h.estudio}</span>
+                              <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-green-700">
+                                <CheckCircle2 size={13} /> Entregado
+                              </span>
+                            </li>
+                          ))}
                           {g.ids.map((id, i) => (
                             <li key={id} className="flex items-center justify-between gap-3 px-3 py-2">
                               <span className="text-sm text-slate-700 min-w-0">{g.estudios[i]}</span>
