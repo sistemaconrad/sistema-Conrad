@@ -81,8 +81,6 @@ const borderMedium = {
 const fillTitulo = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FF0F172A' } };
 const fillCuadre = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FF0D9488' } };
 const fillCuadreLight = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFCCFBF1' } };
-const fillMoviles = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FF9333EA' } };
-const fillMovilesLight = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFF3E8FF' } };
 const fillGastos = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFD97706' } };
 const fillGastosLight = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFFEF3C7' } };
 const fillFirma = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FF059669' } };
@@ -118,7 +116,76 @@ export const generarCuadreExcel = async (datos: CuadreDatos): Promise<void> => {
   worksheet.getRow(r).height = 28;
   r += 2;
 
-  // ===== CUADRE POR FORMA DE PAGO =====
+  // ===== GASTOS DEL DÍA (ahora va primero, justo debajo del título) =====
+  worksheet.mergeCells(`A${r}:F${r}`);
+  const cGastosH = worksheet.getCell(`A${r}`);
+  cGastosH.value = 'GASTOS DEL DIA';
+  cGastosH.font = { name: 'Calibri', size: 12, bold: true, color: { argb: 'FFFFFFFF' } };
+  cGastosH.fill = fillGastos;
+  cGastosH.alignment = { horizontal: 'center', vertical: 'middle' };
+  cGastosH.border = borderThin;
+  r++;
+
+  // Headers tabla gastos
+  ['Concepto', 'Categoria', 'Hora', 'Monto'].forEach((h, i) => {
+    const cell = worksheet.getCell(r, i + 2);
+    cell.value = h;
+    cell.font = { bold: true, color: { argb: 'FF92400E' } };
+    cell.fill = fillGastosLight;
+    cell.alignment = { horizontal: 'center' };
+    cell.border = borderThin;
+  });
+  r++;
+
+  const gastosLista = datos.gastos || [];
+  if (gastosLista.length > 0) {
+    gastosLista.forEach((g, idx) => {
+      let horaStr = '';
+      if (g.created_at) {
+        try {
+          const d = new Date(g.created_at);
+          horaStr = `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+        } catch { horaStr = ''; }
+      }
+
+      worksheet.getCell(r, 2).value = safeStr(g.concepto);
+      worksheet.getCell(r, 2).alignment = { horizontal: 'left' };
+
+      worksheet.getCell(r, 3).value = safeStr(g.categoria || '—');
+      worksheet.getCell(r, 3).alignment = { horizontal: 'center' };
+
+      worksheet.getCell(r, 4).value = safeStr(horaStr);
+      worksheet.getCell(r, 4).alignment = { horizontal: 'center' };
+
+      worksheet.getCell(r, 5).value = safeNum(g.monto);
+      worksheet.getCell(r, 5).numFmt = '#,##0.00';
+      worksheet.getCell(r, 5).alignment = { horizontal: 'right' };
+      worksheet.getCell(r, 5).font = { color: { argb: 'FFC62828' } };
+
+      if (idx % 2 === 1) for (let col = 2; col <= 5; col++) worksheet.getCell(r, col).fill = fillBanda;
+      for (let col = 2; col <= 5; col++) worksheet.getCell(r, col).border = borderThin;
+      r++;
+    });
+
+    // Fila total gastos
+    const totalGastos = gastosLista.reduce((s, g) => s + safeNum(g.monto), 0);
+    worksheet.getCell(r, 2).value = 'TOTAL GASTOS:';
+    worksheet.getCell(r, 2).font = { bold: true };
+    worksheet.getCell(r, 5).value = totalGastos;
+    worksheet.getCell(r, 5).numFmt = '#,##0.00';
+    worksheet.getCell(r, 5).alignment = { horizontal: 'right' };
+    worksheet.getCell(r, 5).font = { bold: true, color: { argb: 'FFC62828' } };
+    for (let col = 2; col <= 5; col++) { worksheet.getCell(r, col).fill = fillGastosLight; worksheet.getCell(r, col).border = borderThin; }
+    r++;
+  } else {
+    worksheet.getCell(r, 2).value = 'No hay gastos registrados para este dia';
+    worksheet.getCell(r, 2).font = { italic: true, color: { argb: 'FF9E9E9E' } };
+    r++;
+  }
+
+  r += 1; // una fila de espacio antes del cuadre
+
+  // ===== CUADRE POR FORMA DE PAGO (ahora va después de los gastos) =====
   worksheet.mergeCells(`A${r}:F${r}`);
   const cCuadre = worksheet.getCell(`A${r}`);
   cCuadre.value = 'CUADRE POR FORMA DE PAGO';
@@ -233,128 +300,8 @@ export const generarCuadreExcel = async (datos: CuadreDatos): Promise<void> => {
     r += 2;
   }
 
-  // ===== SERVICIOS MOVILES =====
-  worksheet.mergeCells(`A${r}:F${r}`);
-  const cMoviles = worksheet.getCell(`A${r}`);
-  cMoviles.value = 'SERVICIOS MOVILES - DETALLE POR FORMA DE PAGO';
-  cMoviles.font = { name: 'Calibri', size: 12, bold: true, color: { argb: 'FFFFFFFF' } };
-  cMoviles.fill = fillMoviles;
-  cMoviles.alignment = { horizontal: 'center', vertical: 'middle' };
-  cMoviles.border = borderThin;
-  r++;
-
-  ['Forma de Pago', 'Cantidad', 'Total'].forEach((h, i) => {
-    const cell = worksheet.getCell(r, i + 2);
-    cell.value = h;
-    cell.font = { bold: true, color: { argb: 'FF6B21A8' } };
-    cell.fill = fillMovilesLight;
-    cell.alignment = { horizontal: 'center' };
-    cell.border = borderThin;
-  });
-  r++;
-
-  const moviles = datos.cuadresPorFormaPago.filter(c => c.es_servicio_movil);
-  if (moviles.length > 0) {
-    moviles.forEach((m, idx) => {
-      worksheet.getCell(r, 2).value = safeStr(m.forma_pago);
-      worksheet.getCell(r, 3).value = safeNum(m.cantidad);
-      worksheet.getCell(r, 3).alignment = { horizontal: 'center' };
-      worksheet.getCell(r, 4).value = safeNum(m.total);
-      worksheet.getCell(r, 4).numFmt = '#,##0.00';
-      worksheet.getCell(r, 4).alignment = { horizontal: 'right' };
-      if (idx % 2 === 1) for (let col = 2; col <= 4; col++) worksheet.getCell(r, col).fill = fillBanda;
-      for (let col = 2; col <= 4; col++) worksheet.getCell(r, col).border = borderThin;
-      r++;
-    });
-
-    const totalMov = moviles.reduce((s, m) => s + safeNum(m.total), 0);
-    worksheet.getCell(r, 2).value = 'TOTAL MOVILES:';
-    worksheet.getCell(r, 2).font = { bold: true };
-    worksheet.getCell(r, 4).value = totalMov;
-    worksheet.getCell(r, 4).numFmt = '#,##0.00';
-    worksheet.getCell(r, 4).alignment = { horizontal: 'right' };
-    worksheet.getCell(r, 4).font = { bold: true };
-    for (let col = 2; col <= 4; col++) { worksheet.getCell(r, col).fill = fillMovilesLight; worksheet.getCell(r, col).border = borderThin; }
-    r++;
-  } else {
-    worksheet.getCell(r, 2).value = 'No hay servicios moviles registrados';
-    worksheet.getCell(r, 2).font = { italic: true, color: { argb: 'FF9E9E9E' } };
-    r++;
-  }
-
-  // ===== GASTOS DEL DÍA =====
-  r += 2;
-
-  worksheet.mergeCells(`A${r}:F${r}`);
-  const cGastosH = worksheet.getCell(`A${r}`);
-  cGastosH.value = 'GASTOS DEL DIA';
-  cGastosH.font = { name: 'Calibri', size: 12, bold: true, color: { argb: 'FFFFFFFF' } };
-  cGastosH.fill = fillGastos;
-  cGastosH.alignment = { horizontal: 'center', vertical: 'middle' };
-  cGastosH.border = borderThin;
-  r++;
-
-  // Headers tabla gastos
-  ['Concepto', 'Categoria', 'Hora', 'Monto'].forEach((h, i) => {
-    const cell = worksheet.getCell(r, i + 2);
-    cell.value = h;
-    cell.font = { bold: true, color: { argb: 'FF92400E' } };
-    cell.fill = fillGastosLight;
-    cell.alignment = { horizontal: 'center' };
-    cell.border = borderThin;
-  });
-  r++;
-
-  const gastosLista = datos.gastos || [];
-  if (gastosLista.length > 0) {
-    gastosLista.forEach((g, idx) => {
-      let horaStr = '';
-      if (g.created_at) {
-        try {
-          const d = new Date(g.created_at);
-          horaStr = `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
-        } catch { horaStr = ''; }
-      }
-
-      worksheet.getCell(r, 2).value = safeStr(g.concepto);
-      worksheet.getCell(r, 2).alignment = { horizontal: 'left' };
-
-      worksheet.getCell(r, 3).value = safeStr(g.categoria || '—');
-      worksheet.getCell(r, 3).alignment = { horizontal: 'center' };
-
-      worksheet.getCell(r, 4).value = safeStr(horaStr);
-      worksheet.getCell(r, 4).alignment = { horizontal: 'center' };
-
-      worksheet.getCell(r, 5).value = safeNum(g.monto);
-      worksheet.getCell(r, 5).numFmt = '#,##0.00';
-      worksheet.getCell(r, 5).alignment = { horizontal: 'right' };
-      worksheet.getCell(r, 5).font = { color: { argb: 'FFC62828' } };
-
-      if (idx % 2 === 1) for (let col = 2; col <= 5; col++) worksheet.getCell(r, col).fill = fillBanda;
-      for (let col = 2; col <= 5; col++) worksheet.getCell(r, col).border = borderThin;
-      r++;
-    });
-
-    // Fila total gastos
-    const totalGastos = gastosLista.reduce((s, g) => s + safeNum(g.monto), 0);
-    worksheet.getCell(r, 2).value = 'TOTAL GASTOS:';
-    worksheet.getCell(r, 2).font = { bold: true };
-    worksheet.getCell(r, 5).value = totalGastos;
-    worksheet.getCell(r, 5).numFmt = '#,##0.00';
-    worksheet.getCell(r, 5).alignment = { horizontal: 'right' };
-    worksheet.getCell(r, 5).font = { bold: true, color: { argb: 'FFC62828' } };
-    for (let col = 2; col <= 5; col++) { worksheet.getCell(r, col).fill = fillGastosLight; worksheet.getCell(r, col).border = borderThin; }
-    r++;
-  } else {
-    worksheet.getCell(r, 2).value = 'No hay gastos registrados para este dia';
-    worksheet.getCell(r, 2).font = { italic: true, color: { argb: 'FF9E9E9E' } };
-    r++;
-  }
-
   // ===== FIRMA DIGITAL =====
   if (datos.cajero) {
-    r += 2;
-
     worksheet.mergeCells(`A${r}:F${r}`);
     const cFirmaH = worksheet.getCell(`A${r}`);
     cFirmaH.value = 'FIRMA DIGITAL';
